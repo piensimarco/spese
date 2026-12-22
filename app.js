@@ -20,7 +20,10 @@ const impostazione = (k) => impostazioni.find((x) => x.chiave === k)?.valore ?? 
 let ricorrenti = memoria.leggi('ricorrenti', []), negozi = memoria.leggi('negozi', []);
 let inCorso = false, errore = '', vista = '', ultimo = null;
 let per = L.periodo('mese', L.oggi());
+let codaFisse = FISSI ? [] : memoria.leggi('codaFisse', []);   // come coda, per le spese fisse
 const righe = () => L.applica(base, coda);
+const fisse = () => L.applica(ricorrenti, codaFisse);
+const inAttesa = () => coda.length + codaFisse.length;
 
 // ---------- GitHub ----------
 const daBase64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
@@ -41,37 +44,47 @@ async function leggiFile(percorso) {
   const testo = f.encoding === 'base64' ? f.content : (await api(`git/blobs/${f.sha}`)).content;
   return { sha: f.sha, testo: daBase64(testo) };
 }
+// Rilegge un file da GitHub e ci applica le operazioni in attesa.
+async function allinea(percorso, colonne, inviate) {
+  for (let prova = 1; ; prova++) {
+    const f = await leggiFile(percorso);
+    const nuove = L.applica(L.leggiCsv(f.testo, colonne), inviate);
+    if (!inviate.length) return nuove;
+    try {
+      await api(`contents/${percorso}`, { method: 'PUT', body: JSON.stringify({ message: 'Aggiorna dall\'app', branch: 'main', sha: f.sha, content: inBase64(L.scriviCsv(nuove, colonne)) }) });
+      return nuove;
+    } catch (e) {
+      // Qualcun altro (es. la chat) ha salvato nel frattempo: rileggo e riapplico.
+      if (e.stato !== 409 || prova >= 4) throw e;
+    }
+  }
+}
 async function sincronizza() {
   if (!cfg || inCorso) return;
   inCorso = true; errore = ''; mostraStato();
   try {
-    for (let prova = 1; ; prova++) {
-      const f = await leggiFile(FILE);
+    do {
+      const fisse = codaFisse.slice();
+      ricorrenti = await allinea('data/ricorrenti.csv', L.COL_RICORRENTI, fisse);
+      codaFisse = codaFisse.slice(fisse.length);
+      memoria.scrivi('ricorrenti', ricorrenti); memoria.scrivi('codaFisse', codaFisse);
       const inviate = coda.slice();
-      let nuove = L.applica(L.leggiCsv(f.testo), inviate);
-      if (inviate.length) {
-        try {
-          await api(`contents/${FILE}`, { method: 'PUT', body: JSON.stringify({ message: 'Aggiorna movimenti dall\'app', branch: 'main', sha: f.sha, content: inBase64(L.scriviCsv(nuove)) }) });
-        } catch (e) {
-          // Qualcun altro (es. la chat) ha salvato nel frattempo: rileggo e riapplico.
-          if (e.stato === 409 && prova < 4) continue;
-          throw e;
-        }
-      }
-      base = nuove; coda = coda.slice(inviate.length);
+      base = await allinea(FILE, L.COLONNE, inviate);
+      coda = coda.slice(inviate.length);
       memoria.scrivi('righe', base); memoria.scrivi('coda', coda);
-      if (!coda.length) break;
-    }
+    } while (coda.length || codaFisse.length);
     const elenco = async (nome, colonne) => { const r = L.leggiCsv((await leggiFile(`data/${nome}.csv`)).testo, colonne); memoria.scrivi(nome, r); return r; };
-    [categorie, ricorrenti, negozi, impostazioni] = await Promise.all([elenco('categorie', ['tipo', 'nome']), elenco('ricorrenti', L.COL_RICORRENTI), elenco('negozi', ['testo', 'categoria']), elenco('impostazioni', ['chiave', 'valore'])]);
+    [categorie, negozi, impostazioni] = await Promise.all([elenco('categorie', ['tipo', 'nome']), elenco('negozi', ['testo', 'categoria']), elenco('impostazioni', ['chiave', 'valore'])]);
   } catch (e) {
     errore = e instanceof TypeError ? 'Senza connessione' : e.message;
   }
   inCorso = false;
   disegna();
 }
-function esegui(op) {
-  coda.push(op); memoria.scrivi('coda', coda);
+function esegui(op, opFisse) {
+  if (op) coda.push(op);
+  if (opFisse) codaFisse.push(opFisse);
+  memoria.scrivi('coda', coda); memoria.scrivi('codaFisse', codaFisse);
   disegna(); sincronizza();
 }
 
@@ -79,7 +92,7 @@ function esegui(op) {
 let timer;
 function avviso(t) { $('avviso').textContent = t; clearTimeout(timer); timer = setTimeout(() => { $('avviso').textContent = ''; }, 5000); }
 function mostraStato() {
-  const attesa = coda.length ? ` · ${coda.length} da inviare` : '';
+  const attesa = inAttesa() ? ` · ${inAttesa()} da inviare` : '';
   $('stato').textContent = FISSI ? `Aggiornata: ${FISSI.aggiornata}` : !cfg ? 'Non collegata' : inCorso ? 'Salvo…' : errore ? errore + attesa : 'Aggiornata';
 }
 function vai(v) {
@@ -110,12 +123,13 @@ function disegna() {
   if (vista === 'riepilogo') disegnaRiepilogo();
   if (vista === 'movimenti') disegnaMovimenti();
   if (vista === 'debiti') disegnaDebiti();
+  if (vista === 'impostazioni') disegnaFisse();
 }
 
 // Aggiungi
 function disegnaScadute() {
   const limite = L.piuGiorni(L.oggi(), -60);
-  $('scadute').replaceChildren(...(cfg ? L.scadenze(ricorrenti, righe(), L.oggi()) : []).filter((r) => r.data >= limite).map((r) => el('div', { className: 'scheda scaduta' },
+  $('scadute').replaceChildren(...(cfg ? L.scadenze(fisse(), righe(), L.oggi()) : []).filter((r) => r.data >= limite).map((r) => el('div', { className: 'scheda scaduta' },
     el('span', {}, `${r.descrizione}, ${L.euro(L.centesimi(r.importo))}`, el('small', { textContent: `Ricorrente del ${r.data.split('-').reverse().join('/')}` })),
     el('button', { type: 'button', className: 'secondario', textContent: 'Registra', onclick: () => esegui({ op: 'aggiungi', righe: [r] }) }))));
 }
@@ -137,10 +151,13 @@ function leggiQuote() {
     .filter((q) => q.persona || q.testo).map((q) => ({ persona: q.persona, importo: L.centesimi(q.testo) }));
 }
 function aggiornaModulo() {
-  const g = genere(), d = g === 'spesa' ? $('divisione').value : '';
+  const g = genere(), ripete = g !== 'prestito' && $('ripeti').value, d = g === 'spesa' && !ripete ? $('divisione').value : '';
+  $('c-ripeti').hidden = g === 'prestito';
+  $('et-data').textContent = ripete ? 'A partire dal' : 'Data';
+  $('descrizione').placeholder = ripete ? 'Nome, es. Palestra' : 'Facoltativa';
   $('c-azione').hidden = $('c-persona').hidden = g !== 'prestito';
   $('c-categoria').hidden = g === 'prestito'; $('categoria').required = g !== 'prestito';
-  $('c-divisione').hidden = g !== 'spesa';
+  $('c-divisione').hidden = g !== 'spesa' || !!ripete;
   $('quote').hidden = $('altra-quota').hidden = d !== 'quote';
   $('c-pagatoda').hidden = d !== 'altro'; $('c-metodo').hidden = d === 'altro';
   $('et-importo').textContent = d === 'quote' ? 'Totale pagato' : d === 'altro' ? 'La mia parte' : d === 'reso' ? 'Importo rimborsato' : 'Importo';
@@ -157,9 +174,10 @@ $('altra-quota').onclick = rigaQuota;
 $('modulo').onsubmit = (e) => {
   e.preventDefault();
   if (!cfg) { avviso('Prima collega l\'app a GitHub.'); return vai('impostazioni'); }
-  const g = genere(), d = g === 'spesa' ? $('divisione').value : '';
+  const g = genere(), ripete = g !== 'prestito' && $('ripeti').value, d = g === 'spesa' && !ripete ? $('divisione').value : '';
   let importo = L.centesimi($('importo').value);
   if (!(importo > 0)) return avviso('Importo non valido. Esempio: 12,50');
+  if (ripete) return salvaFissa(g, importo, ripete);
   if ($('data').value > L.oggi()) return avviso('La data è nel futuro.');
   const quote = d === 'quote' ? leggiQuote() : [];
   if (d === 'quote' && (!quote.length || quote.some((q) => !q.persona || !(q.importo > 0)))) return avviso('Completa nome e importo di chi ti deve soldi.');
@@ -174,9 +192,31 @@ $('modulo').onsubmit = (e) => {
     esegui({ op: 'aggiungi', righe: nuove });
   } catch (x) { return avviso(x.message); }
   avviso(`Registrato: ${L.euro(importo)}`);
-  for (const id of ['importo', 'descrizione', 'persona', 'pagatoda', 'divisione', 'categoria']) $(id).value = '';
-  $('quote').replaceChildren(); scelta = false; aggiornaModulo();
+  svuota();
 };
+function svuota() {
+  for (const id of ['importo', 'descrizione', 'persona', 'pagatoda', 'divisione', 'categoria', 'ripeti']) $(id).value = '';
+  $('data').value = L.oggi();
+  $('quote').replaceChildren(); scelta = false; aggiornaModulo();
+}
+const attive = () => fisse().filter((f) => !f.fine || f.fine > L.oggi());
+function salvaFissa(tipo, importo, ogniMesi) {
+  const f = L.creaFissa({ data: $('data').value, tipo, importo, categoria: $('categoria').value, descrizione: $('descrizione').value, metodo: $('metodo').value, ogniMesi });
+  if (!f.nome) return avviso('Scrivi un nome nella descrizione, es. Palestra.');
+  if (attive().some((x) => x.nome.toLowerCase() === f.nome.toLowerCase())) return avviso(`"${f.nome}" è già tra le spese fisse.`);
+  const dovute = L.scadenze([f], righe(), L.oggi());
+  esegui(dovute.length ? { op: 'aggiungi', righe: dovute } : null, { op: 'aggiungi', righe: [f] });
+  avviso(`${f.nome} si ripeterà. Scadenze già registrate: ${dovute.length}.`);
+  svuota();
+}
+function disegnaFisse() {
+  const ogni = (n) => (n === '1' ? 'ogni mese' : n === '12' ? 'ogni anno' : `ogni ${n} mesi`), data = (g) => g.split('-').reverse().join('/');
+  $('fisse').replaceChildren(...(cfg && attive().length ? [el('h2', { className: 'titolo-fisse', textContent: 'Spese ed entrate fisse' })] : []), ...(cfg ? attive() : []).map((f) => el('div', { className: 'scheda scaduta' },
+    el('span', {}, `${f.nome}, ${L.euro(L.centesimi(f.importo))}`, el('small', { textContent: `Il ${f.giorno}, ${ogni(f.ogni_mesi)}${f.inizio > L.oggi() ? `, dal ${data(f.inizio)}` : ''}${f.fine ? `, fino al ${data(f.fine)}` : ''}` })),
+    el('button', { type: 'button', className: 'secondario', textContent: 'Interrompi', onclick: () => {
+      if (confirm(`Interrompere ${f.nome}? I movimenti già registrati restano.`)) esegui(null, { op: 'modifica', id: f.id, campi: { fine: L.oggi() } });
+    } }))));
+}
 
 // Riepilogo
 for (const r of document.querySelectorAll('[name=periodo]')) r.onchange = () => { const oggi = L.oggi(); per = L.periodo(r.value, per.da <= oggi && oggi <= per.a ? oggi : per.da < impostazione('inizio') ? impostazione('inizio') : per.da); disegnaRiepilogo(); };
@@ -290,7 +330,9 @@ $('modifica').onsubmit = (e) => {
 $('m-elimina').onclick = () => {
   const via = righe().filter((x) => x.id === ultimo.id || x.legato_a === ultimo.id);
   if (!confirm(via.length > 1 ? `Eliminare questa spesa e ${via.length - 1} debiti o crediti collegati?` : 'Eliminare questo movimento?')) return;
-  esegui({ op: 'elimina', ids: via.map((x) => x.id) });
+  // Una scadenza fissa eliminata va segnata come saltata, altrimenti verrebbe riproposta.
+  const f = fisse().find((x) => ultimo.id.slice(0, -8) === `R-${x.id}`);
+  esegui({ op: 'elimina', ids: via.map((x) => x.id) }, f && { op: 'modifica', id: f.id, campi: { saltate: `${f.saltate} ${ultimo.id.slice(-7)}`.trim() } });
   $('dettaglio').close();
 };
 
@@ -329,8 +371,8 @@ $('scarica').onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $('scollega').onclick = () => {
-  if (!confirm(coda.length ? `Ci sono ${coda.length} modifiche non ancora inviate: andranno perse. Continuare?` : 'Rimuovere chiave e dati da questo telefono? Su GitHub resta tutto.')) return;
-  for (const k of ['cfg', 'righe', 'coda', 'categorie', 'ricorrenti', 'negozi', 'impostazioni']) localStorage.removeItem('spese.' + k);
+  if (!confirm(inAttesa() ? `Ci sono ${inAttesa()} modifiche non ancora inviate: andranno perse. Continuare?` : 'Rimuovere chiave e dati da questo telefono? Su GitHub resta tutto.')) return;
+  for (const k of ['cfg', 'righe', 'coda', 'codaFisse', 'categorie', 'ricorrenti', 'negozi', 'impostazioni']) localStorage.removeItem('spese.' + k);
   location.reload();
 };
 

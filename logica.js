@@ -48,9 +48,9 @@ export function leggiCsv(testo, colonne = COLONNE) {
     return Object.fromEntries(colonne.map((c, i) => [c, r[i]]));
   });
 }
-export function scriviCsv(righe) {
+export function scriviCsv(righe, colonne = COLONNE) {
   const cella = (v) => (/[";\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return '\uFEFF' + [COLONNE, ...righe.map((r) => COLONNE.map((c) => cella(r[c] ?? '')))].map((r) => r.join(';') + '\n').join('');
+  return '\uFEFF' + [colonne, ...righe.map((r) => colonne.map((c) => cella(r[c] ?? '')))].map((r) => r.join(';') + '\n').join('');
 }
 
 // Toglie anche i segni iniziali che Excel interpreterebbe come una formula.
@@ -78,6 +78,13 @@ export function creaRighe({ data, tipo, importo, categoria = '', descrizione = '
     righe.push(riga({ tipo: 'prestato', importo: importoCsv(q.importo), persona: pulito(q.persona), legato_a: righe[0]?.id ?? '' }));
   }
   return righe;
+}
+
+// Una spesa o entrata che si ripete ogni tot mesi, a partire da una data.
+export function creaFissa({ data, tipo, importo, categoria, descrizione, metodo = '', ogniMesi }) {
+  const nome = pulito(descrizione);
+  const base = nome.normalize('NFD').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/ +/g, '-').slice(0, 20) || 'fissa';
+  return { id: `${base}-${nuovoId(data).slice(-6)}`, nome, tipo, importo: importoCsv(importo), categoria, giorno: String(Number(data.slice(8))), ogni_mesi: String(ogniMesi), inizio: data, fine: '', metodo, saltate: '' };
 }
 
 // Le operazioni si possono riapplicare senza creare doppioni.

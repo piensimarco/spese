@@ -40,10 +40,12 @@
       <label class="campo" id="c-categoria">Categoria <select id="categoria" required></select></label>
       <label class="campo">Descrizione <input id="descrizione" maxlength="120" placeholder="Facoltativa"></label>
       <div class="coppia">
-        <label class="campo">Data <input id="data" type="date" required></label>
+        <label class="campo"><span id="et-data">Data</span> <input id="data" type="date" required></label>
         <label class="campo" id="c-metodo">Metodo
           <select id="metodo"><option value="">Non indicato</option><option value="carta">Carta</option><option value="contanti">Contanti</option><option value="bonifico">Bonifico</option></select></label>
       </div>
+      <label class="campo" id="c-ripeti">Si ripete?
+        <select id="ripeti"><option value="">No, solo questa volta</option><option value="1">Ogni mese</option><option value="2">Ogni 2 mesi</option><option value="3">Ogni 3 mesi</option><option value="6">Ogni 6 mesi</option><option value="12">Ogni anno</option></select></label>
       <div id="c-divisione">
         <label class="campo">Divisa con altri?
           <select id="divisione">
@@ -106,6 +108,7 @@
       <label class="campo">Chiave di accesso <input id="cfg-token" type="password" required autocomplete="off"></label>
       <button class="primario">Collega</button>
     </form>
+    <div id="fisse"></div>
     <button id="scarica" class="secondario largo" type="button">Scarica una copia (CSV)</button>
     <button id="scollega" class="secondario largo pericolo" type="button">Scollega questo telefono</button>
   </section>
