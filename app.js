@@ -8,19 +8,17 @@ const memoria = {
 };
 const FILE = 'data/movimenti.csv';
 
-// Pagina di sola lettura creata da strumenti/pagina.py: i dati sono già dentro la pagina.
-const FISSI = globalThis.DATI_FISSI;
-let cfg = FISSI ? null : memoria.leggi('cfg', null);
-let base = FISSI?.righe ?? memoria.leggi('righe', []);   // ultima copia letta da GitHub
-let coda = FISSI ? [] : memoria.leggi('coda', []);       // operazioni non ancora salvate su GitHub
-let categorie = FISSI?.categorie ?? memoria.leggi('categorie', []);
+let cfg = memoria.leggi('cfg', null);
+let base = memoria.leggi('righe', []);   // ultima copia letta da GitHub
+let coda = memoria.leggi('coda', []);       // operazioni non ancora salvate su GitHub
+let categorie = memoria.leggi('categorie', []);
 // inizio: primo giorno mostrato. confronti_da: i periodi precedenti non si confrontano, perché incompleti.
-let impostazioni = FISSI?.impostazioni ?? memoria.leggi('impostazioni', []);
+let impostazioni = memoria.leggi('impostazioni', []);
 const impostazione = (k) => impostazioni.find((x) => x.chiave === k)?.valore ?? '';
 let ricorrenti = memoria.leggi('ricorrenti', []), negozi = memoria.leggi('negozi', []);
 let inCorso = false, errore = '', vista = '', ultimo = null;
 let per = L.periodo('mese', L.oggi());
-let codaFisse = FISSI ? [] : memoria.leggi('codaFisse', []);   // come coda, per le spese fisse
+let codaFisse = memoria.leggi('codaFisse', []);   // come coda, per le spese fisse
 const righe = () => L.applica(base, coda);
 const fisse = () => L.applica(ricorrenti, codaFisse);
 const inAttesa = () => coda.length + codaFisse.length;
@@ -93,7 +91,7 @@ let timer;
 function avviso(t) { $('avviso').textContent = t; clearTimeout(timer); timer = setTimeout(() => { $('avviso').textContent = ''; }, 5000); }
 function mostraStato() {
   const attesa = inAttesa() ? ` · ${inAttesa()} da inviare` : '';
-  $('stato').textContent = FISSI ? `Aggiornata: ${FISSI.aggiornata}` : !cfg ? 'Non collegata' : inCorso ? 'Salvo…' : errore ? errore + attesa : 'Aggiornata';
+  $('stato').textContent = !cfg ? 'Non collegata' : inCorso ? 'Salvo…' : errore ? errore + attesa : 'Aggiornata';
 }
 function vai(v) {
   vista = v;
@@ -301,7 +299,7 @@ function elencoMovimenti(dove, elenco, vuoto, limite = 100) {
   const gruppi = Map.groupBy ? Map.groupBy(trovati.slice(0, limite), (r) => r.data) : trovati.slice(0, limite).reduce((m, r) => m.set(r.data, [...(m.get(r.data) ?? []), r]), new Map());
   dove.replaceChildren(...[...gruppi].map(([data, rr]) => el('div', {},
     el('h2', { className: 'giorno', textContent: new Date(data + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }),
-    ...rr.map((r) => el('button', { className: 'mov', type: 'button', disabled: !!FISSI, onclick: () => apri(r) },
+    ...rr.map((r) => el('button', { className: 'mov', type: 'button', onclick: () => apri(r) },
       el('span', {}, r.descrizione || r.categoria || L.TIPI[r.tipo], el('small', { textContent: [r.persona ? `${L.TIPI[r.tipo]}: ${r.persona}` : r.categoria, r.metodo].filter(Boolean).join(' · ') })),
       el('b', { textContent: (r.tipo === 'entrata' ? '+' : '') + L.euro(L.centesimi(r.importo)) }))))));
   if (!trovati.length) dove.append(el('p', { className: 'nota', textContent: vuoto }));
@@ -346,12 +344,12 @@ function disegnaDebiti() {
       el('div', { className: 'persona' }, el('span', {}, el('small', { textContent: 'Devo' }), el('b', { textContent: somma((x) => x.saldo < 0) })))),
     ...s.map((x) => el('div', { className: 'scheda persona' },
       el('span', {}, x.persona, el('small', { textContent: (x.saldo > 0 ? 'mi deve ' : 'devo ') + L.euro(Math.abs(x.saldo)) })),
-      el('button', { className: 'secondario', type: 'button', textContent: 'Saldato', hidden: !!FISSI, onclick: () => {
+      el('button', { className: 'secondario', type: 'button', textContent: 'Saldato', onclick: () => {
         const n = Math.abs(x.saldo);
         if (!confirm(x.saldo > 0 ? `${x.persona} ti ha restituito ${L.euro(n)}?` : `Hai restituito ${L.euro(n)} a ${x.persona}?`)) return;
         esegui({ op: 'aggiungi', righe: L.creaRighe({ data: L.oggi(), tipo: x.saldo > 0 ? 'incassato' : 'restituito', importo: n, persona: x.persona, descrizione: 'Saldo' }) });
       } }))),
-    s.length ? el('p', { className: 'nota', textContent: FISSI ? '' : 'Per una restituzione parziale usa Aggiungi, poi Prestito.' }) : el('p', { className: 'nota', textContent: 'Nessun debito o credito aperto.' }));
+    s.length ? el('p', { className: 'nota', textContent: 'Per una restituzione parziale usa Aggiungi, poi Prestito.' }) : el('p', { className: 'nota', textContent: 'Nessun debito o credito aperto.' }));
 }
 
 // Impostazioni
@@ -377,26 +375,11 @@ $('scollega').onclick = () => {
 };
 
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => vai(b.dataset.vai);
-$('stato').disabled = !!FISSI;
 $('stato').onclick = () => (cfg ? sincronizza() : vai('impostazioni'));
 $('data').value = L.oggi();
 addEventListener('online', sincronizza);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizza(); });
-if (!FISSI && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 $('vai-data').max = L.oggi();
-if (FISSI) {
-  for (const v of ['aggiungi', 'impostazioni']) document.querySelector(`[data-vai=${v}]`).hidden = true;
-  // Quando Claude aggiorna la pagina aperta, si resta dove si era.
-  const hot = globalThis.claude?.hot, campi = ['filtro', 'filtro-mov', 'cerca'];
-  hot?.snapshot?.(() => ({ vista, per, valori: campi.map((c) => $(c).value) }));
-  const avvia = (d) => {
-    opzioniFiltro($('filtro')); opzioniFiltro($('filtro-mov'));
-    d?.valori?.forEach((v, i) => { $(campi[i]).value = v; });
-    if (d?.per) { per = d.per; document.querySelector(`[name=periodo][value=${per.tipo}]`).checked = true; }
-    vai(d?.vista ?? 'riepilogo');
-  };
-  if (hot?.ready) hot.ready(avvia); else avvia(hot?.data);
-} else {
-  vai(cfg ? 'aggiungi' : 'impostazioni');
-  sincronizza();
-}
+vai(cfg ? 'aggiungi' : 'impostazioni');
+sincronizza();

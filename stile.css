@@ -1,6 +1,5 @@
 /* Colori: primo valore tema chiaro, secondo tema scuro. */
 :root { color-scheme: light dark; --piano: light-dark(#f9f9f9,#0b0b0b); --sup: light-dark(#fff,#191919); --t1: light-dark(#191919,#efefef); --t2: light-dark(#666,#9c9c9c); --griglia: light-dark(#e7e7e7,#303030); --asse: light-dark(#c2c2c2,#474747); --s1: light-dark(#257de0,#338ced); --s2: light-dark(#f47230,#e76624); --blu: light-dark(#1b64be,#2370cd); --rosso: light-dark(#b92b2c,#f08081); }
-:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--piano); color: var(--t1); font: 16px/1.45 system-ui, sans-serif; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
