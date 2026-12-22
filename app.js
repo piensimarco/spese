@@ -14,6 +14,9 @@ let cfg = FISSI ? null : memoria.leggi('cfg', null);
 let base = FISSI?.righe ?? memoria.leggi('righe', []);   // ultima copia letta da GitHub
 let coda = FISSI ? [] : memoria.leggi('coda', []);       // operazioni non ancora salvate su GitHub
 let categorie = FISSI?.categorie ?? memoria.leggi('categorie', []);
+// inizio: primo giorno mostrato. confronti_da: i periodi precedenti non si confrontano, perché incompleti.
+let impostazioni = FISSI?.impostazioni ?? memoria.leggi('impostazioni', []);
+const impostazione = (k) => impostazioni.find((x) => x.chiave === k)?.valore ?? '';
 let ricorrenti = memoria.leggi('ricorrenti', []), negozi = memoria.leggi('negozi', []);
 let inCorso = false, errore = '', vista = '', ultimo = null;
 let per = L.periodo('mese', L.oggi());
@@ -60,7 +63,7 @@ async function sincronizza() {
       if (!coda.length) break;
     }
     const elenco = async (nome, colonne) => { const r = L.leggiCsv((await leggiFile(`data/${nome}.csv`)).testo, colonne); memoria.scrivi(nome, r); return r; };
-    [categorie, ricorrenti, negozi] = await Promise.all([elenco('categorie', ['tipo', 'nome']), elenco('ricorrenti', L.COL_RICORRENTI), elenco('negozi', ['testo', 'categoria'])]);
+    [categorie, ricorrenti, negozi, impostazioni] = await Promise.all([elenco('categorie', ['tipo', 'nome']), elenco('ricorrenti', L.COL_RICORRENTI), elenco('negozi', ['testo', 'categoria']), elenco('impostazioni', ['chiave', 'valore'])]);
   } catch (e) {
     errore = e instanceof TypeError ? 'Senza connessione' : e.message;
   }
@@ -101,6 +104,7 @@ function opzioniFiltro(select) {
 }
 function disegna() {
   mostraStato();
+  for (const id of ['data', 'm-data', 'vai-data']) $(id).min = impostazione('inizio');
   $('scollega').hidden = !cfg; $('scarica').hidden = !cfg;
   if (vista === 'aggiungi') aggiornaModulo();
   if (vista === 'riepilogo') disegnaRiepilogo();
@@ -175,10 +179,10 @@ $('modulo').onsubmit = (e) => {
 };
 
 // Riepilogo
-for (const r of document.querySelectorAll('[name=periodo]')) r.onchange = () => { const oggi = L.oggi(); per = L.periodo(r.value, per.da <= oggi && oggi <= per.a ? oggi : per.da); disegnaRiepilogo(); };
+for (const r of document.querySelectorAll('[name=periodo]')) r.onchange = () => { const oggi = L.oggi(); per = L.periodo(r.value, per.da <= oggi && oggi <= per.a ? oggi : per.da < impostazione('inizio') ? impostazione('inizio') : per.da); disegnaRiepilogo(); };
 $('indietro').onclick = () => { per = L.precedente(per); disegnaRiepilogo(); };
 $('filtro').onchange = () => disegnaRiepilogo();
-$('vai-data').onchange = () => { const g = $('vai-data').value; if (g) { per = L.periodo(per.tipo, g > L.oggi() ? L.oggi() : g); disegnaRiepilogo(); } };
+$('vai-data').onchange = () => { const g = $('vai-data').value; if (g) { per = L.periodo(per.tipo, g > L.oggi() ? L.oggi() : g < impostazione('inizio') ? impostazione('inizio') : g); disegnaRiepilogo(); } };
 $('avanti').onclick = () => { per = L.successivo(per); disegnaRiepilogo(); };
 const segno = (c) => (c > 0 ? '+' : '') + L.euro(c);
 function tabella(t, testata, corpo) {
@@ -186,16 +190,21 @@ function tabella(t, testata, corpo) {
     el('tbody', {}, ...corpo.map((r) => el('tr', {}, ...r.map((x, i) => el(i ? 'td' : 'th', { textContent: x }))))));
 }
 function disegnaRiepilogo() {
+  if (per.a < impostazione('inizio')) per = L.periodo(per.tipo, impostazione('inizio'));
   opzioniFiltro($('filtro'));
   const cat1 = $('filtro').value, tutte = filtra(righe(), cat1), oggi = L.oggi(), c = L.confronto(per, oggi), ora = L.totali(tutte, per), prima = L.totali(tutte, c);
   $('nome-periodo').textContent = L.nomePeriodo(per);
   $('avanti').disabled = per.a >= oggi;
-  const numero = (nome, k) => el('div', {}, el('span', { textContent: nome }), el('b', { textContent: L.euro(ora[k]) }), el('small', { textContent: `${segno(ora[k] - prima[k])} sul precedente` }));
+  $('indietro').disabled = per.da <= impostazione('inizio');
+  const confrontabile = c.da >= impostazione('confronti_da');
+  const numero = (nome, k) => el('div', {}, el('span', { textContent: nome }), el('b', { textContent: L.euro(ora[k]) }), el('small', { hidden: !confrontabile, textContent: `${segno(ora[k] - prima[k])} sul precedente` }));
   const soloEntrate = categorie.some((c) => c.nome === cat1 && c.tipo === 'entrata');
   const serieMostrate = cat1 ? [soloEntrate ? 'entrate' : 'spese'] : ['spese', 'entrate'];
   $('numeri').replaceChildren(...(cat1 ? [numero(cat1, serieMostrate[0])] : [numero('Spese', 'spese'), numero('Entrate', 'entrate'), numero('Risparmio', 'risparmio')]));
   $('s-barre').hidden = !!cat1; $('legenda').hidden = !!cat1;
-  $('nota-confronto').textContent = `Confronto con ${L.nomePeriodo(c)}${c.parziale ? ', a parità di giorni trascorsi' : ''}.`;
+  const mese = (g) => L.nomePeriodo(L.periodo('mese', g));
+  $('confronto-categorie').hidden = !confrontabile;
+  $('nota-confronto').textContent = !confrontabile ? `Nessun confronto: prima di ${mese(impostazione('confronti_da'))} mancano le spese in contanti.` : `Confronto con ${L.nomePeriodo(c)}${c.parziale ? ', a parità di giorni trascorsi' : ''}.`;
 
   const cat = Object.entries(ora.categorie).filter(([, v]) => v).sort((a, b) => b[1] - a[1]), max = Math.max(...cat.map(([, v]) => v), 1);
   $('barre').replaceChildren(...cat.map(([nome, v]) => {
@@ -206,7 +215,7 @@ function disegnaRiepilogo() {
   const nomi = [...new Set([...cat.map(([n]) => n), ...Object.keys(prima.categorie)])];
   tabella($('tab-categorie'), ['Categoria', 'Ora', 'Prima', 'Differenza'], nomi.map((n) => { const a = ora.categorie[n] ?? 0, b = prima.categorie[n] ?? 0; return [n, L.euro(a), L.euro(b), segno(a - b)]; }));
 
-  const serie = []; for (let p = per; serie.length < 6; p = L.precedente(p)) serie.unshift({ p, ...L.totali(tutte, p) });
+  const serie = []; for (let p = per; serie.length < 6 && p.a >= impostazione('inizio'); p = L.precedente(p)) serie.unshift({ p, ...L.totali(tutte, p) });
   disegnaGrafico(serie, serieMostrate);
   const colonne = cat1 ? serieMostrate : ['spese', 'entrate', 'risparmio'];
   tabella($('tab-andamento'), ['Periodo', ...colonne.map((c) => c[0].toUpperCase() + c.slice(1))], serie.map((s) => [L.nomePeriodo(s.p), ...colonne.map((c) => L.euro(s[c]))]));
@@ -321,7 +330,7 @@ $('scarica').onclick = () => {
 };
 $('scollega').onclick = () => {
   if (!confirm(coda.length ? `Ci sono ${coda.length} modifiche non ancora inviate: andranno perse. Continuare?` : 'Rimuovere chiave e dati da questo telefono? Su GitHub resta tutto.')) return;
-  for (const k of ['cfg', 'righe', 'coda', 'categorie', 'ricorrenti', 'negozi']) localStorage.removeItem('spese.' + k);
+  for (const k of ['cfg', 'righe', 'coda', 'categorie', 'ricorrenti', 'negozi', 'impostazioni']) localStorage.removeItem('spese.' + k);
   location.reload();
 };
 
