@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<title>Spese</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/192.png">
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<header>
+  <h1 id="titolo">Aggiungi</h1>
+  <button id="stato" class="stato" type="button"></button>
+</header>
+<main>
+  <section id="aggiungi">
+    <div id="scadute"></div>
+    <form id="modulo" autocomplete="off">
+      <div class="scelta" role="radiogroup" aria-label="Tipo">
+        <label><input type="radio" name="genere" value="spesa" checked><span>Spesa</span></label>
+        <label><input type="radio" name="genere" value="entrata"><span>Entrata</span></label>
+        <label><input type="radio" name="genere" value="prestito"><span>Prestito</span></label>
+      </div>
+      <label class="campo" id="c-azione">Cosa è successo
+        <select id="azione">
+          <option value="prestato">Ho prestato soldi</option>
+          <option value="incassato">Mi hanno restituito soldi</option>
+          <option value="preso_in_prestito">Mi hanno prestato soldi</option>
+          <option value="restituito">Ho restituito soldi</option>
+        </select></label>
+      <label class="campo"><span id="et-importo">Importo</span>
+        <input id="importo" class="grande" inputmode="decimal" placeholder="0,00" required></label>
+      <label class="campo" id="c-persona">Persona <input id="persona" list="persone" maxlength="40"></label>
+      <label class="campo" id="c-categoria">Categoria <select id="categoria" required></select></label>
+      <label class="campo">Descrizione <input id="descrizione" maxlength="120" placeholder="Facoltativa"></label>
+      <div class="coppia">
+        <label class="campo">Data <input id="data" type="date" required></label>
+        <label class="campo" id="c-metodo">Metodo
+          <select id="metodo"><option value="">Non indicato</option><option value="carta">Carta</option><option value="contanti">Contanti</option><option value="bonifico">Bonifico</option></select></label>
+      </div>
+      <div id="c-divisione">
+        <label class="campo">Divisa con altri?
+          <select id="divisione">
+            <option value="">No, tutta mia</option>
+            <option value="quote">Ho pagato io, mi devono una parte</option>
+            <option value="altro">Ha pagato un altro, gli devo la mia parte</option>
+            <option value="reso">È un rimborso di un acquisto</option>
+          </select></label>
+        <div id="quote"></div>
+        <button type="button" id="altra-quota" class="secondario">Aggiungi persona</button>
+        <label class="campo" id="c-pagatoda">Chi ha pagato <input id="pagatoda" list="persone" maxlength="40"></label>
+      </div>
+      <p id="mia-parte" class="nota" role="status"></p>
+      <button class="primario">Salva</button>
+    </form>
+    <datalist id="persone"></datalist>
+  </section>
+
+  <section id="riepilogo" hidden>
+    <div class="scelta" role="radiogroup" aria-label="Periodo">
+      <label><input type="radio" name="periodo" value="settimana"><span>Settimana</span></label>
+      <label><input type="radio" name="periodo" value="mese" checked><span>Mese</span></label>
+      <label><input type="radio" name="periodo" value="trimestre"><span>Trimestre</span></label>
+      <label><input type="radio" name="periodo" value="anno"><span>Anno</span></label>
+    </div>
+    <div class="coppia filtri">
+      <label class="campo">Categoria <select id="filtro"></select></label>
+      <label class="campo">Vai al giorno <input id="vai-data" type="date"></label>
+    </div>
+    <div class="sposta"><button id="indietro" type="button" aria-label="Periodo precedente">‹</button><strong id="nome-periodo"></strong><button id="avanti" type="button" aria-label="Periodo successivo">›</button></div>
+    <div id="numeri" class="numeri"></div>
+    <p id="nota-confronto" class="nota"></p>
+    <div class="schede">
+    <div class="scheda" id="s-barre"><h2>Dove hai speso</h2><div id="barre"></div>
+      <details><summary>Confronto per categoria</summary><div class="scorri"><table id="tab-categorie"></table></div></details></div>
+    <div class="scheda"><h2>Andamento</h2>
+      <div class="legenda" id="legenda"><span><i class="q1"></i>Spese</span><span><i class="q2"></i>Entrate</span></div>
+      <div id="grafico"></div>
+      <details><summary>Vedi tabella</summary><div class="scorri"><table id="tab-andamento"></table></div></details></div>
+    </div>
+    <h2>Movimenti del periodo</h2>
+    <div id="elenco-periodo"></div>
+  </section>
+
+  <section id="movimenti" hidden>
+    <div class="coppia">
+      <label class="campo">Cerca <input id="cerca" type="search" placeholder="Negozio, persona…"></label>
+      <label class="campo">Categoria <select id="filtro-mov"></select></label>
+    </div>
+    <div id="elenco"></div>
+  </section>
+
+  <section id="debiti" hidden><div id="saldi"></div></section>
+
+  <section id="impostazioni" hidden>
+    <form id="collega" autocomplete="off">
+      <p class="nota">L'app legge e salva le spese nel tuo repository privato su GitHub. La chiave resta solo su questo telefono.</p>
+      <label class="campo">Utente GitHub <input id="cfg-owner" required autocapitalize="off"></label>
+      <label class="campo">Repository <input id="cfg-repo" required autocapitalize="off"></label>
+      <label class="campo">Chiave di accesso <input id="cfg-token" type="password" required autocomplete="off"></label>
+      <button class="primario">Collega</button>
+    </form>
+    <button id="scarica" class="secondario largo" type="button">Scarica una copia (CSV)</button>
+    <button id="scollega" class="secondario largo pericolo" type="button">Scollega questo telefono</button>
+  </section>
+</main>
+<nav>
+  <button data-vai="aggiungi" type="button">Aggiungi</button>
+  <button data-vai="riepilogo" type="button">Riepilogo</button>
+  <button data-vai="movimenti" type="button">Movimenti</button>
+  <button data-vai="debiti" type="button">Debiti</button>
+  <button data-vai="impostazioni" type="button">Altro</button>
+</nav>
+<dialog id="dettaglio">
+  <form id="modifica" autocomplete="off">
+    <h2 id="m-tipo"></h2>
+    <label class="campo">Importo <input id="m-importo" inputmode="decimal" required></label>
+    <label class="campo" id="mc-categoria">Categoria <select id="m-categoria"></select></label>
+    <label class="campo">Descrizione <input id="m-descrizione" maxlength="120"></label>
+    <label class="campo">Data <input id="m-data" type="date" required></label>
+    <p id="m-nota" class="nota"></p>
+    <button class="primario">Salva modifiche</button>
+    <button type="button" id="m-elimina" class="secondario largo pericolo">Elimina</button>
+    <button type="button" id="m-chiudi" class="secondario largo">Annulla</button>
+  </form>
+</dialog>
+<div id="avviso" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
